@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import types
 import uuid
-from collections.abc import Callable
-from typing import Any, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 R = TypeVar("R")
 
@@ -15,7 +17,10 @@ class Equation(Generic[R]):
 
     def __init__(self, function: Callable[[Any], R]) -> None:
         if not callable(function):
-            raise TypeError(f"an equation must be a callable takin the system instance, got {type(function).__name__}")
+            raise TypeError(
+                "an equation must be a callable takin the system instance, "
+                f"got {type(function).__name__}"
+            )
 
         self._uuid = uuid.uuid4()
         self._function = function
@@ -48,7 +53,9 @@ class Equation(Generic[R]):
             if getattr(self._bound, "__self__", None) is instance:
                 return  # already bound to the same instance
 
-            raise RuntimeError(f"equation {self.name!r} is already bound to another system instance")
+            raise RuntimeError(
+                f"equation {self.name!r} is already bound to another system instance"
+            )
 
         # Bind the equation to the given system instance
         self._bound = types.MethodType(self._function, instance)

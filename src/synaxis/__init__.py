@@ -1,4 +1,5 @@
 import importlib
+import types
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING
 
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
     from . import blocks, controller, core, diagram, dynamics, solvers
 
 
-def __getattr__(name: str):
+def __getattr__(name: str) -> types.ModuleType:
     if name in _SUBMODULES:
         module = importlib.import_module(f".{name}", __name__)
         globals()[name] = module
@@ -40,7 +41,7 @@ def __dir__() -> list[str]:
 
 
 __all__ = [
-    # Signals
+    "CompiledSystem",
     "Input",
     "Internal",
     "Noise",
@@ -49,17 +50,13 @@ __all__ = [
     "Signal",
     "State",
     "StateDerivative",
-    "Time",
-    # Systems
     "System",
-    # Runtime
-    "CompiledSystem",
-    # Subpackages
+    "Time",
+    "__version__",
     "blocks",
     "controller",
     "core",
     "diagram",
     "dynamics",
     "solvers",
-    "__version__",
 ]

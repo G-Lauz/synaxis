@@ -3,14 +3,16 @@ from __future__ import annotations
 import abc
 import dataclasses
 import uuid
-from collections.abc import Collection
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
+from . import compiler
 from .context import is_signal_in_context, read_signal
 from .declaration import Declaration
 from .signals import Internal, Signal, _ComputedSignal
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from .runtime import CompiledSystem
 
 
@@ -26,7 +28,7 @@ class System(Declaration, abc.ABC):
 
     _connections: set[Connection]
 
-    def __new__(cls, *args, **kwargs):
+    def __new__(cls, *args: object, **kwargs: object) -> Self:
         instance = super().__new__(cls)
         object.__setattr__(instance, "name", cls.default_name or cls.__name__)
         return instance
@@ -35,7 +37,7 @@ class System(Declaration, abc.ABC):
         self,
         *,
         name: str | None = None,
-    ):
+    ) -> None:
         super().__init__(name=name)
         self._connections = set()
 
@@ -43,18 +45,21 @@ class System(Declaration, abc.ABC):
 
     def __getattribute__(self, name: str, /) -> Any:
         value = super().__getattribute__(name)
-        # TODO: validate if we allow every signal (Signal) to be read in a context, or if we should only allow source
-        # signals (_SourceSignal) to be read in a context (or others like filtered ones).
+        # TODO: validate if we allow every signal (Signal) to be read in a context, or if we should
+        # only allow source signals (_SourceSignal) to be read in a context (or others like
+        # filtered ones).
         if isinstance(value, Signal) and is_signal_in_context():
             return read_signal(value)
         return value
 
     def __setattr__(self, name: str, value: object) -> None:
         if isinstance(value, Declaration):
-            value.bind_name(name)  # when a declaration is assigned to an attribute with `self.attr = Declaration()`
+            # when a declaration is assigned to an attribute with `self.attr = Declaration()`
+            value.bind_name(name)
 
         if isinstance(value, _ComputedSignal):
-            value.bind_instance(self)  # no-op whitout equation (used as constructor instead of decorator)
+            # no-op whitout equation (used as constructor instead of decorator)
+            value.bind_instance(self)
 
         super().__setattr__(name, value)
 
@@ -64,24 +69,23 @@ class System(Declaration, abc.ABC):
 
     def connect(self, source: Signal, target: Signal) -> None:
         """Connect two signals together."""
-
         for signal in (source, target):
             if isinstance(signal, Internal):
                 raise TypeError(
-                    f"internal signal {signal.name!r} (id={signal.id.hex[:5]}) from a system cannot be connected"
+                    f"internal signal {signal.name!r} (id={signal.id.hex[:5]}) "
+                    "from a system cannot be connected"
                 )
 
         if isinstance(target, _ComputedSignal):
             raise TypeError(
-                f"signal {target.name!r} (id={target.id.hex[:5]}) is already defined by an equation and cannot be a connection target"
+                f"signal {target.name!r} (id={target.id.hex[:5]}) "
+                "is already defined by an equation and cannot be a connection target"
             )
 
         self._connections.add(Connection(src=source, tgt=target))
 
     def compile(self, *, allow_algebraic_loop: bool = False) -> CompiledSystem:
-        from .compiler import compile
-
-        return compile(self, allow_algebraic_loop=allow_algebraic_loop)
+        return compiler.compile(self, allow_algebraic_loop=allow_algebraic_loop)
 
     def components(self) -> tuple[Collection[System], Collection[Signal]]:
         subsystems: dict[str, System] = {}
@@ -89,9 +93,9 @@ class System(Declaration, abc.ABC):
 
         resolved_names = set()
 
-        # TODO: refactor, `gettattr(self, name, None)` is what clones and binds every component before compilation
-        # This is confusing for development and maintainability. We should make this more explicit and separate
-        # responsibilities.
+        # TODO: refactor, `gettattr(self, name, None)` is what clones and binds every component
+        # before compilation. This is confusing for development and maintainability. We should make
+        # this more explicit and separate responsibilities.
 
         # collect class-level declarations from the MRO (Method Resolution Order)
         system_type = type(self)
@@ -101,7 +105,8 @@ class System(Declaration, abc.ABC):
                 subsystems.pop(name, None)
                 signals.pop(name, None)
 
-                resolved_names.discard(name)  # remove the name from resolved_names to allow overriding
+                # remove the name from resolved_names to allow overriding
+                resolved_names.discard(name)
 
                 # get the instance-level component through the descriptor's __get__ method
                 component_instance = getattr(self, name, None)
@@ -115,7 +120,8 @@ class System(Declaration, abc.ABC):
 
         # collect instance-level declarations
         for name, component in vars(self).items():
-            # instance declarations whose name appear in resolved_names where already handle through getattr()
+            # instance declarations whose name appear in resolved_names where already handle
+            # through getattr()
             if name in resolved_names:
                 continue
 
@@ -126,7 +132,18 @@ class System(Declaration, abc.ABC):
 
         return subsystems.values(), signals.values()
 
-    def pretty_print(self, *, indent: int = 0):
+    def describe(self, *, indent: int = 0) -> str:
+        """Return a human-readable description of the system and its subsystems.
+
+        Args:
+            indent: Nesting level of this system; each level indents the text by two spaces.
+
+        Returns:
+            The multi-line description, ending with a blank line after each system.
+        """
+        return "\n".join(self._description_lines(indent))
+
+    def _description_lines(self, indent: int) -> list[str]:
         subsystems, signals = self.components()
 
         signal_names = [f"{signal.name}(id={signal.id.hex[:5]})" for signal in signals]
@@ -142,14 +159,21 @@ class System(Declaration, abc.ABC):
             for conn in self._connections
         ]
 
-        print(f"{'  ' * indent}System: {self.name}(id={self.id.hex[:5]})")
-        print(f"{'  ' * indent}-----------------------------------------------------------------")
-        print(f"{'  ' * indent}Signals: {signal_names}")
-        print(f"{'  ' * indent}Equations: {equation_names}")
-        print(f"{'  ' * indent}Blocks:")
-        print(f"{'  ' * indent}Connections: {connection_names}")
+        prefix = "  " * indent
+        separator = f"{prefix}-----------------------------------------------------------------"
+
+        lines = [
+            f"{prefix}System: {self.name}(id={self.id.hex[:5]})",
+            separator,
+            f"{prefix}Signals: {signal_names}",
+            f"{prefix}Equations: {equation_names}",
+            f"{prefix}Blocks:",
+            f"{prefix}Connections: {connection_names}",
+        ]
 
         for subsystem in subsystems:
-            subsystem.pretty_print(indent=indent + 1)
+            lines.extend(subsystem._description_lines(indent + 1))
 
-        print(f"{'  ' * indent}-----------------------------------------------------------------\n")
+        # the trailing empty line separates this system from the next one once joined
+        lines.extend([separator, ""])
+        return lines

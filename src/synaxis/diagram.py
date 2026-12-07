@@ -65,7 +65,8 @@ def to_dot(graph: ComputationGraph, explicit_connection: bool = True) -> str:
                 style = style + ", rounded"
 
         lines.append(
-            f"  {node_id} [label={_quote(label)}, shape={shape}, style={_quote(style)}, fillcolor={_quote(color)}];"
+            f"  {node_id} [label={_quote(label)}, shape={shape}, "
+            f"style={_quote(style)}, fillcolor={_quote(color)}];"
         )
 
     for source, successors in graph.successors.items():

@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import uuid
-from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from .context import evaluate, sample_cache, trace
-from .equations import Equation
 from .graph import ComputationGraph, ConnectionNode, EquationNode, SignalNode
 from .runtime import CompiledSystem
 from .signals import (
@@ -21,6 +18,10 @@ from .signals import (
 )
 
 if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Mapping
+
+    from .equations import Equation
     from .systems import Connection, System
 
 
@@ -28,7 +29,7 @@ _SignalEntry = tuple[Signal[Any], tuple[str, ...]]
 _ConnectionEntry = tuple["Connection", tuple[str, ...]]
 
 
-def compile(system: System, *, allow_algebraic_loop: bool) -> CompiledSystem:
+def compile(system: System, *, allow_algebraic_loop: bool) -> CompiledSystem:  # noqa: A001
     """Compile the system into a graph representation."""
     # flatten the system composition
     signals, connections = _flatten(system)
@@ -42,7 +43,7 @@ def compile(system: System, *, allow_algebraic_loop: bool) -> CompiledSystem:
     # add signals to the graph
     signal_node_pool: dict[uuid.UUID, SignalNode] = {}
     signal_pool: dict[uuid.UUID, Signal] = {}
-    for signal, path in signals:
+    for signal, _path in signals:
         signal_node = SignalNode(id=signal.id, path=path_by_id[signal.id], stype=type(signal))
         graph.add_node(signal_node)
 
@@ -57,14 +58,14 @@ def compile(system: System, *, allow_algebraic_loop: bool) -> CompiledSystem:
     with sample_cache():  # shape of computed signals propagate while tracing
         for signal, path in signals:
             if isinstance(signal, _ComputedSignal) and signal.equation is not None:
-                equation_node = _compile_equation(signal.equation, signal, path + ("equation",))
+                equation_node = _compile_equation(signal.equation, signal, (*path, "equation"))
                 graph.add_node(equation_node)
 
                 for input_id in equation_node.inputs:
                     if input_id not in signal_node_pool:
                         raise ValueError(
-                            f"equation {equation_node.path} reads a signal (id={input_id.hex[:5]}) that is not part of "
-                            f"system {system.name}"
+                            f"equation {equation_node.path} reads a signal (id={input_id.hex[:5]}) "
+                            f"that is not part ofsystem {system.name}"
                         )
                     graph.add_edge(signal_node_pool[input_id], equation_node)  # equation input
 
@@ -88,8 +89,11 @@ def compile(system: System, *, allow_algebraic_loop: bool) -> CompiledSystem:
     if graph.has_algebraic_loop() and not allow_algebraic_loop:
         remaining_nodes = set(graph.successors) - set(graph.topological_order)
 
-        # remove connection nodes from the remaining nodes to focus on component nodes (signals and equations)
-        remaining_nodes = [node.path for node in remaining_nodes if not isinstance(node, ConnectionNode)]
+        # remove connection nodes from the remaining nodes to focus on component
+        # namely, signals and equations
+        remaining_nodes = [
+            node.path for node in remaining_nodes if not isinstance(node, ConnectionNode)
+        ]
         raise ValueError(f"algebraic loop detected in the system {system.name}: {remaining_nodes}")
 
     # aggregate default source values from source signals (no predecessor)
@@ -110,14 +114,16 @@ def compile(system: System, *, allow_algebraic_loop: bool) -> CompiledSystem:
     return CompiledSystem(graph=graph, sources=source_values, state_pairs=state_pairs)
 
 
-def _flatten(system: System, *, path: tuple[str, ...] = ()) -> tuple[list[_SignalEntry], list[_ConnectionEntry]]:
+def _flatten(
+    system: System, *, path: tuple[str, ...] = ()
+) -> tuple[list[_SignalEntry], list[_ConnectionEntry]]:
     subsystems, system_signals = system.components()
 
-    signals: list[_SignalEntry] = [(signal, path + (signal.name,)) for signal in system_signals]
+    signals: list[_SignalEntry] = [(signal, (*path, signal.name)) for signal in system_signals]
     connections: list[_ConnectionEntry] = [(connection, path) for connection in system._connections]
 
     for subsystem in subsystems:
-        sub_signals, sub_connections = _flatten(subsystem, path=path + (subsystem.name,))
+        sub_signals, sub_connections = _flatten(subsystem, path=(*path, subsystem.name))
 
         signals.extend(sub_signals)
         connections.extend(sub_connections)
@@ -125,7 +131,7 @@ def _flatten(system: System, *, path: tuple[str, ...] = ()) -> tuple[list[_Signa
     return signals, connections
 
 
-def _check_definitions(signals, connections) -> None:
+def _check_definitions(signals: list[_SignalEntry], connections: list[_ConnectionEntry]) -> None:
     path_by_id = {signal.id: _format_path(path) for signal, path in signals}
 
     errors: list[str] = []
@@ -151,17 +157,19 @@ def _check_definitions(signals, connections) -> None:
 
         if isinstance(src, Internal):
             errors.append(
-                f"connection {label}: internal signal {path_by_id[src.id]} cannot be used as a source in a connection"
+                f"connection {label}: internal signal {path_by_id[src.id]} "
+                "cannot be used as a source in a connection"
             )
 
         if isinstance(tgt, Internal):
             errors.append(
-                f"connection {label}: internal signal {path_by_id[tgt.id]} cannot be used as a target in a connection"
+                f"connection {label}: internal signal {path_by_id[tgt.id]} "
+                "cannot be used as a target in a connection"
             )
         elif isinstance(tgt, (Param, Noise, Time, State)):
             errors.append(
-                f"connection {label}: signal {path_by_id[tgt.id]} of type {type(tgt).__name__} cannot be a connection "
-                "target (only Input, Output and StateDerivative can)"
+                f"connection {label}: signal {path_by_id[tgt.id]} of type {type(tgt).__name__} "
+                "cannot be a connection target (only Input, Output and StateDerivative can)"
             )
 
     # check signals
@@ -176,8 +184,8 @@ def _check_definitions(signals, connections) -> None:
 
             if isinstance(signal, Internal) and not has_equation:
                 errors.append(
-                    f"internal signal {label} must carry an equation; define it using `@Internal` as a decorator or "
-                    "`Internal(fn)` as a constructor"
+                    f"internal signal {label} must carry an equation; define it using "
+                    "`@Internal` as a decorator or `Internal(fn)` as a constructor"
                 )
             elif n_definitions == 0:
                 errors.append(
@@ -186,8 +194,8 @@ def _check_definitions(signals, connections) -> None:
                 )
             elif n_definitions > 1:
                 errors.append(
-                    f"signal {label} of type {kind} has multiple definitions ({n_definitions}): exactly one equation "
-                    "or connection is allowed per signal"
+                    f"signal {label} of type {kind} has multiple definitions ({n_definitions}): "
+                    "exactly one equation or connection is allowed per signal"
                 )
 
         elif isinstance(signal, Input) and len(incoming[signal.id]) > 1:
@@ -201,13 +209,14 @@ def _check_definitions(signals, connections) -> None:
 
             if state is None:
                 errors.append(
-                    f"state derivative signal {label} is not bound to a state; declare it with `@<state>.derivative` "
-                    "or `StateDerivative(of=state)`"
+                    f"state derivative signal {label} is not bound to a state; declare it with "
+                    "`@<state>.derivative` or `StateDerivative(of=state)`"
                 )
 
             elif state.id not in path_by_id:
                 errors.append(
-                    f"state derivative signal {label} is bound to a state {state.name} that is not part of the system"
+                    f"state derivative signal {label} is bound to a state {state.name} "
+                    "that is not part of the system"
                 )
 
             else:
@@ -219,7 +228,8 @@ def _check_definitions(signals, connections) -> None:
 
             if not derivatives:
                 errors.append(
-                    f"state signal {label} has no state derivative; declare it with `@{signal.name}.derivative`"
+                    f"state signal {label} has no state derivative; "
+                    f"declare it with `@{signal.name}.derivative`"
                 )
 
             elif len(derivatives) > 1:
@@ -241,22 +251,27 @@ def _compile_equation(
 
     try:
         with trace() as inputs:
-            sample_result = equation.function()
+            _sample_result = equation.function()
     except Exception as exception:
-        raise RuntimeError(f"failed to trace equation {equation.name} at path {label}") from exception
+        raise RuntimeError(
+            f"failed to trace equation {equation.name} at path {label}"
+        ) from exception
 
     def execute(values: Mapping[uuid.UUID, Any]) -> dict[uuid.UUID, Any]:
-        # TODO: validation of the result at runtime could be usefull for signal-dependent Python control flow detection
+        # TODO: validation of the result at runtime could be usefull for signal-dependent
+        # Python control flow detection
         with evaluate(values):
             return {signal.id: equation.function()}
 
+    # TODO: maybe we should create an independent function that trace and retrieve inputs
+    # (single responsibility)
     return EquationNode(
         id=equation.id,
         path=label,
         inputs={signal.id for signal in inputs},
         outputs={signal.id},  # only one output is expected for a computed signal
         equation=execute,
-    )  # TODO: maybe we should create an independent function that trace and retrieve inputs (signle responsibility)
+    )
 
 
 def _format_path(path: tuple[str, ...]) -> str:

@@ -17,17 +17,21 @@ class Node(abc.ABC):
 
 @dataclasses.dataclass(frozen=True, eq=False)
 class ConstraintNode(Node, abc.ABC):
-    """
-    A constraint represent an identity operation on signals such as:
+    """A constraint represents an identity operation on signals.
+
+    Such operations include:
         - equation: outputs - f(inputs) = 0
         - connection: target - source = 0
-    This allow residual/implicit evaluation which is useful for optimization and solving when handling algebraic loops, physical constraints, differential algebraic equations (DAE), implicit time-stepping for stiff systems, etc.
+    This allow residual/implicit evaluation which is useful for optimization and solving when
+    handling algebraic loops, physical constraints, differential algebraic equations (DAE),
+    implicit time-stepping for stiff systems, etc.
 
     As example, consider the following closed-loop system:
         y = a + b*u
         u = -k*y
-    which form an algebraic loop that cannot be solved explicitly using a topological order evaluation. Instead, we can
-    treat (y, u) as unknowns and solve the following system of equations:
+    which form an algebraic loop that cannot be solved explicitly using a topological order
+    evaluation. Instead, we can treat (y, u) as unknowns and solve the following system of
+    equations:
         F(y, u) = (
             y - a - b*u,
             u + k*y
@@ -35,7 +39,8 @@ class ConstraintNode(Node, abc.ABC):
     and search for F(y, u) = 0.
     """
 
-    # TODO: we should later output both the output mapping and the residual, at the moment only the explicit output mapping is returned.
+    # TODO: we should later output both the output mapping and the residual, at the moment only
+    # the explicit output mapping is returned.
     @abc.abstractmethod
     def fn(self, inputs: SignalValues) -> dict[uuid.UUID, Any]:
         pass
@@ -56,11 +61,9 @@ class EquationNode(ConstraintNode):
     outputs: set[uuid.UUID]
     equation: Callable[[SignalValues], dict[uuid.UUID, Any]] = dataclasses.field(repr=False)
 
-    def __post_init__(self):
-        """
-        Validate the equation with a warm start using dummy values.
-        """
-        # TODO
+    def __post_init__(self) -> None:
+        """Validate the equation with a warm start using dummy values."""
+        # TODO: implement equation validation
 
     def fn(self, inputs: SignalValues) -> dict[uuid.UUID, Any]:
         return self.equation(inputs)
@@ -72,10 +75,10 @@ class SignalNode(Node):
 
 
 class ComputationGraph:
-    """
-    An adjacency map representation of a bipartite computation graph.
-    It is a directed graph where nodes are either signals or constraints (equations and connections), and edges
-    represent the flow of data between signals and constraints.
+    """An adjacency map representation of a bipartite computation graph.
+
+    It is a directed graph where nodes are either signals or constraints (equations and
+    connections), and edges represent the flow of data between signals and constraints.
     """
 
     def __init__(self) -> None:
@@ -86,8 +89,8 @@ class ComputationGraph:
 
     @property
     def predecessors(self) -> dict[Node, tuple[Node, ...]]:
-        """
-        Compute the predecessors of each node in the graph.
+        """Compute the predecessors of each node in the graph.
+
         This is the inverse of the successors mapping.
         """
         predecessors: dict[Node, list[Node]] = {node: [] for node in self.successors}
@@ -98,16 +101,12 @@ class ComputationGraph:
 
     @property
     def signal_nodes(self) -> tuple[SignalNode, ...]:
-        """
-        Return all signal nodes in the graph.
-        """
+        """Return all signal nodes in the graph."""
         return tuple(node for node in self.successors if isinstance(node, SignalNode))
 
     @property
     def topological_order(self) -> tuple[Node, ...]:
-        """
-        Return a topological order of the nodes in the graph using Kahn's algorithm.
-        """
+        """Return a topological order of the nodes in the graph using Kahn's algorithm."""
         # if the topological order is already computed, return it
         if self._topological_order is not None:
             return self._topological_order
@@ -141,7 +140,10 @@ class ComputationGraph:
     def add_edge(self, source: Node, target: Node) -> None:
         break_bipartite = isinstance(source, SignalNode) == isinstance(target, SignalNode)
         if break_bipartite:
-            raise ValueError(f"invalid edge from {source} to {target}: edges must connect a signal and a constraint")
+            raise ValueError(
+                f"invalid edge from {source} to {target}: "
+                "edges must connect a signal and a constraint"
+            )
 
         self.add_node(source)
         self.add_node(target)
@@ -155,13 +157,9 @@ class ComputationGraph:
         self._topological_order = None
 
     def get_unconnected_nodes(self) -> tuple[Node, ...]:
-        """
-        Return a list of nodes without predecessors (without incomming edges).
-        """
+        """Return a list of nodes without predecessors (without incomming edges)."""
         return tuple([node for node in self.successors if not self.predecessors[node]])
 
     def has_algebraic_loop(self) -> bool:
-        """
-        Check if the graph has an algebraic loop (i.e., a cycle).
-        """
+        """Check if the graph has an algebraic loop (i.e., a cycle)."""
         return len(self.topological_order) != len(self.successors)
