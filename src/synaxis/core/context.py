@@ -3,17 +3,25 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import uuid
-from collections.abc import Generator, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .signals import Signal, _ComputedSignal
 
+if TYPE_CHECKING:
+    from collections.abc import Generator, Mapping
+
 _TraceState = tuple[list[Signal[Any]], set[uuid.UUID]]
 
-_TRACE: contextvars.ContextVar[_TraceState | None] = contextvars.ContextVar("synaxis_trace", default=None)
-_VALUES: contextvars.ContextVar[Mapping[uuid.UUID, Any] | None] = contextvars.ContextVar("synaxis_values", default=None)
+_TRACE: contextvars.ContextVar[_TraceState | None] = contextvars.ContextVar(
+    "synaxis_trace", default=None
+)
+_VALUES: contextvars.ContextVar[Mapping[uuid.UUID, Any] | None] = contextvars.ContextVar(
+    "synaxis_values", default=None
+)
 
-_SAMPLES: contextvars.ContextVar[dict[uuid.UUID, Any] | None] = contextvars.ContextVar("synaxis_samples", default=None)
+_SAMPLES: contextvars.ContextVar[dict[uuid.UUID, Any] | None] = contextvars.ContextVar(
+    "synaxis_samples", default=None
+)
 _SAMPLING: contextvars.ContextVar[frozenset[uuid.UUID]] = contextvars.ContextVar(
     "synaxis_sampling", default=frozenset()
 )
@@ -43,9 +51,8 @@ def read_signal(signal: Signal[Any]) -> Any:
             ) from exception
 
     if trace_state is not None:
-        return _sample(
-            signal
-        )  # sample the signal value from computed signals (cached) or default value (nominal or zero)
+        # sample the signal value from computed signals (cached) or default value (nominal or zero)
+        return _sample(signal)
 
     return signal.get_value()  # the default value (nominal or zero)
 
@@ -61,16 +68,20 @@ def _sample(signal: Signal[Any]) -> Any:
         return samples[signal.id]
 
     if signal.id in _SAMPLING.get():
-        return signal.get_value()  # cycle: fall back; the graph check reports the algebraic loop later
+        # cycle: fall back; the graph check reports the algebraic loop later
+        return signal.get_value()
 
     sampling_token = _SAMPLING.set(_SAMPLING.get() | {signal.id})
-    trace_token = _TRACE.set(([], set()))  # nested frame: inner reads are not the outer equation's inputs
+    trace_token = _TRACE.set(
+        ([], set())
+    )  # nested frame: inner reads are not the outer equation's inputs
 
     try:
         value = equation.function()
     except Exception as exception:
         raise RuntimeError(
-            f"failed to sample {signal.name} (id={signal.id.hex[:5]}) (read by the equation being traced)"
+            f"failed to sample {signal.name} (id={signal.id.hex[:5]}) "
+            "(read by the equation being traced)"
         ) from exception
     finally:
         _TRACE.reset(trace_token)

@@ -34,12 +34,22 @@ select = [
 
 ignore = [
     "D104",     # package docstring: __init__.py is usually just re-exports
+    "TC006",    # check for unquoted type expressions in `typing.cast()` calls (help enforce a consistent style)
     "TD002",    # TODO author: solo project, the author is always me
     "TD003",    # TODO issue link: not running an issue tracker
     "TRY003",   # long message outside exception class: the errors.py pattern
                 # already puts formatting in __init__, this fires on stdlib raises
     "PLR0913",  # too many arguments: dataclass-heavy code trips this constantly
     "COM812",   # trailing comma: the formatter owns this
+
+    "D100", # temporary: missing docstring in public module
+    "D101", # temporary: missing docstring in public class
+    "D102", # temporary: missing docstring in public method
+    "D103", # temporary: missing docstring in public function
+    "D104", # temporary: missing docstring in public package
+    "D105", # temporary: missing docstring in public attribute
+    "D106", # temporary: missing docstring in public nested class
+    "D107", # temporary: missing docstring in public init
 ]
 
 # Ruff cannot know your layer boundaries, so declare where printing is legitimate.

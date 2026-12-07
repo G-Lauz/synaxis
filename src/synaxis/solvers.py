@@ -2,6 +2,7 @@
 
 import dataclasses
 import uuid
+from collections.abc import Mapping
 from typing import Any
 
 import jax
@@ -37,7 +38,7 @@ class Euler:
         *,
         t0: float = 0.0,
         n_steps: int,
-        rng_key: Any = None,
+        rng_key: jax.Array | None = None,
     ) -> ResultWrapper:
         """Return final states and a trajectory that includes the initial states.
 
@@ -54,32 +55,38 @@ class Euler:
 
         x0 = {state_id: initial_values[state_id] for state_id in state_ids}
         fixed_values = {
-            signal_id: value for signal_id, value in initial_values.items() if signal_id not in solver_driven
+            signal_id: value
+            for signal_id, value in initial_values.items()
+            if signal_id not in solver_driven
         }
 
         if rng_key is None:
             rng_key = jax.random.PRNGKey(0)
 
-        def time_values(time):
-            return {time_id: time for time_id in time_ids}
+        def time_values(time: jax.Array | float) -> dict[uuid.UUID, jax.Array | float]:
+            return dict.fromkeys(time_ids, time)
 
-        def sample_noise(key):
+        def sample_noise(key: jax.Array) -> tuple[jax.Array, dict[uuid.UUID, jax.Array]]:
             keys = jax.random.split(key, len(noise_ids) + 1)
             noise_values = {
                 signal_id: jax.random.normal(
                     sample_key,
                     shape=jax.numpy.shape(initial_values[signal_id]),
                 )
-                for signal_id, sample_key in zip(noise_ids, keys[1:])
+                for signal_id, sample_key in zip(noise_ids, keys[1:], strict=True)
             }
             return keys[0], noise_values
 
-        def advance(carry, time):
+        def advance(
+            carry: tuple[dict[uuid.UUID, Any], jax.Array], time: jax.Array
+        ) -> tuple[tuple[dict[uuid.UUID, Any], jax.Array], Mapping[uuid.UUID, Any]]:
             states, key = carry
 
             key, noise_values = sample_noise(key)
 
-            results_by_id = system.evaluate({**fixed_values, **noise_values, **time_values(time), **states})
+            results_by_id = system.evaluate(
+                {**fixed_values, **noise_values, **time_values(time), **states}
+            )
 
             next_states = {
                 state_id: jax.tree.map(

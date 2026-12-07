@@ -4,7 +4,8 @@ import numpy
 
 from synaxis.controller import ProportionalController
 from synaxis.core import Input, System
-from synaxis.diagram import to_dot
+
+# from synaxis.diagram import to_dot
 from synaxis.dynamics import LTISystem
 from synaxis.solvers import Euler
 
@@ -35,10 +36,10 @@ def main():
     # with open("closed_loop_model.dot", "w") as f:
     #     f.write(dot_text)
 
-    T = 10.0
+    duration = 10.0
     dt = 0.01
-    n_steps = int(T / dt)
-    time = numpy.linspace(0, T, n_steps + 1)
+    n_steps = int(duration / dt)
+    time = numpy.linspace(0, duration, n_steps + 1)
 
     solver = Euler(dt=dt)
 
@@ -91,7 +92,7 @@ def main():
     plt.figure()
     plt.plot(time, trajectory[model.plant.x], label="plant.x")
     plt.plot(time, jit_trajectory[model.plant.x], label="jit plant.x", linestyle="--")
-    for gain, traj in zip(gains, vmap_trajectories[model.plant.x]):
+    for gain, traj in zip(gains, vmap_trajectories[model.plant.x], strict=True):
         plt.plot(time, traj, label=f"kp={gain}")
     plt.xlabel("Time [s]")
     plt.ylabel("State value")

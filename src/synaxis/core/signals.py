@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any, Generic, Self, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Any, Generic, Self, TypeVar, cast, overload
 
 from .declaration import Declaration
 from .equations import Equation
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 R = TypeVar("R")  # return type of the equation function
 SignalType = TypeVar("SignalType")
@@ -26,7 +28,7 @@ class Signal(Declaration, Generic[SignalType]):
         nominal_value: SignalType | None = None,
         lower_bounds: SignalType | None = None,
         upper_bounds: SignalType | None = None,
-    ):
+    ) -> None:
         super().__init__(name=name)
 
         self._nominal_value = nominal_value
@@ -55,8 +57,8 @@ class Signal(Declaration, Generic[SignalType]):
         )
 
     def get_value(self, *, index: Any = _NonePlaceholder) -> SignalType:
-        """
-        Signal doesn't hold any value, it is just a declaration used for compilation.
+        """Signal doesn't hold any value, it is just a declaration used for compilation.
+
         However, a value is required for the signal to be used in equations.
         Therefore, we return the nominal value if it is defined, otherwise we return 0.
         """
@@ -115,8 +117,7 @@ class Signal(Declaration, Generic[SignalType]):
 
     @staticmethod
     def _operator_on_value(name: str) -> Callable[[Signal[SignalType], Any], SignalType]:
-        """
-        Translate operator function on the Signal object into operation on Signal.value
+        """Translate operator function on the Signal object into operation on Signal.value.
 
         from `flax.nnx`:
             https://github.com/google/flax/blob/0f128b5141a7ab40df430d280bc86d3929ccb1ce/flax/nnx/variablelib.py#L1126
@@ -133,8 +134,7 @@ class Signal(Declaration, Generic[SignalType]):
 
     @staticmethod
     def _unary_operator_on_value(name: str):
-        """
-        Translate unary operator function on the Signal object into operation on Signal.value
+        """Translate unary operator function on the Signal object into operation on Signal.value.
 
         from `flax.nnx`:
             https://github.com/google/flax/blob/0f128b5141a7ab40df430d280bc86d3929ccb1ce/flax/nnx/variablelib.py#L1137
@@ -205,18 +205,18 @@ def _unwrap_tree(value: Any) -> Any:
 
 
 class _SourceSignal(Signal[SignalType]):
-    """
-    A source signal is a signal that can be used to compute a system equations.
+    """A source signal is a signal that can be used to compute a system equations.
 
-    It is used here as a namespace to distinguish signals via inheritance with `isinstance(obj, _SourceSignal)`.
+    It is used here as a namespace to distinguish signals via inheritance with
+    `isinstance(obj, _SourceSignal)`.
     """
 
 
 class _ComputedSignal(Signal[SignalType]):
-    """
-    An output signal is a signal that can be computed by a system equations or given by a connection.
+    """A signal that can be computed by a system equations or given by a connection.
 
-    It is used here as a namespace to distinguish signals via inheritance with `isinstance(obj, _ComputedSignal)`.
+    It is used here as a namespace to distinguish signals via inheritance with
+    `isinstance(obj, _ComputedSignal)`.
     """
 
     _equation: Equation[SignalType] | None
@@ -232,7 +232,12 @@ class _ComputedSignal(Signal[SignalType]):
         lower_bounds: SignalType | None = None,
         upper_bounds: SignalType | None = None,
     ) -> None:
-        super().__init__(name=name, nominal_value=nominal_value, lower_bounds=lower_bounds, upper_bounds=upper_bounds)
+        super().__init__(
+            name=name,
+            nominal_value=nominal_value,
+            lower_bounds=lower_bounds,
+            upper_bounds=upper_bounds,
+        )
 
         self._equation = None
         self._isabstractmethod = False
@@ -250,16 +255,20 @@ class _ComputedSignal(Signal[SignalType]):
         if self._equation is not None:
             raise TypeError(f"{type(self).__name__} {label!r} already has a defining equation")
 
-        # TODO: this guard require the user to re-declare the signal including its metadata in subclasses if the signal is declared in a base class.
+        # TODO: this guard require the user to re-declare the signal including its metadata in
+        # subclasses if the signal is declared in a base class.
         # we may avoid this issue by using a fresh copy of the signal at decoration time (__call__)
         if self._attribute_name is not None:
             raise TypeError(
-                f"{type(self).__name__} {label!r} is already bound to attribute {self._attribute_name!r}; "
+                f"{type(self).__name__} {label!r} is already bound to attribute "
+                f"{self._attribute_name!r}; "
                 "apply the decorator before assigning the signal to a class or system"
             )
 
         if not callable(function):
-            raise TypeError(f"{type(self).__name__} {label!r} expects a callable, got {type(function).__name__}")
+            raise TypeError(
+                f"{type(self).__name__} {label!r} expects a callable, got {type(function).__name__}"
+            )
 
         self._equation = Equation(function)
 
@@ -289,7 +298,8 @@ class _ComputedSignal(Signal[SignalType]):
 
     # ===========================================================================
     # Keep @abc.abstractmethod working in either decorator order
-    # See earlier comment in _attach() that handles the case where @Output is applied above @abstractmethod
+    # See earlier comment in _attach() that handles the case where @Output is applied above
+    # @abstractmethod
     # ===========================================================================
     @property
     def __isabstractmethod__(self) -> bool:
@@ -353,10 +363,21 @@ class Output(_ComputedSignal[SignalType]):
     ) -> None: ...
 
     def __init__(
-        self, function=None, /, *, name=None, nominal_value=None, lower_bounds=None, upper_bounds=None
+        self,
+        function=None,
+        /,
+        *,
+        name=None,
+        nominal_value=None,
+        lower_bounds=None,
+        upper_bounds=None,
     ) -> None:
         super().__init__(
-            function, name=name, nominal_value=nominal_value, lower_bounds=lower_bounds, upper_bounds=upper_bounds
+            function,
+            name=name,
+            nominal_value=nominal_value,
+            lower_bounds=lower_bounds,
+            upper_bounds=upper_bounds,
         )
 
     def __call__(self: Output[Any], function: Callable[[Any], R]) -> Output[R]:
@@ -389,10 +410,21 @@ class Internal(_ComputedSignal[SignalType]):
     ) -> None: ...
 
     def __init__(
-        self, function=None, /, *, name=None, nominal_value=None, lower_bounds=None, upper_bounds=None
+        self,
+        function=None,
+        /,
+        *,
+        name=None,
+        nominal_value=None,
+        lower_bounds=None,
+        upper_bounds=None,
     ) -> None:
         super().__init__(
-            function, name=name, nominal_value=nominal_value, lower_bounds=lower_bounds, upper_bounds=upper_bounds
+            function,
+            name=name,
+            nominal_value=nominal_value,
+            lower_bounds=lower_bounds,
+            upper_bounds=upper_bounds,
         )
 
     def __call__(self: Internal[Any], function: Callable[[Any], R]) -> Internal[R]:
@@ -400,17 +432,18 @@ class Internal(_ComputedSignal[SignalType]):
 
     def bind_name(self, name: str) -> None:
         # Here, an Internal signal must be defined by an equation
-        # TODO: we should refactor this in a way that will make this guard an explicit check at dectoration time, rather
-        # then delegating the responsibility to the bind_name() method, which is called at class creation time.
+        # TODO: we should refactor this in a way that will make this guard an explicit check at
+        # dectoration time, rather then delegating the responsibility to the bind_name() method,
+        # which is called at class creation time.
         if self._equation is None:
-            raise TypeError(f"Local signal {name!r} must be defined by an equation; use `@Local` as a decorator")
+            raise TypeError(
+                f"Local signal {name!r} must be defined by an equation; use `@Local` as a decorator"
+            )
         super().bind_name(name)
 
 
 class StateDerivative(_ComputedSignal[SignalType]):
-    """
-    State derivative is a special kind of signal since it is paired to a state signal.
-    """
+    """State derivative is a special kind of signal since it is paired to a state signal."""
 
     @overload
     def __init__(
@@ -450,7 +483,11 @@ class StateDerivative(_ComputedSignal[SignalType]):
         upper_bounds=None,
     ) -> None:
         super().__init__(
-            function, name=name, nominal_value=nominal_value, lower_bounds=lower_bounds, upper_bounds=upper_bounds
+            function,
+            name=name,
+            nominal_value=nominal_value,
+            lower_bounds=lower_bounds,
+            upper_bounds=upper_bounds,
         )
 
         self._state = of
@@ -480,10 +517,11 @@ class StateDerivative(_ComputedSignal[SignalType]):
 
         if getattr(owner, self._state._attribute_name, None) is self._state:
             # The state signal is bound to a class attribute, so we can check for the relationship
-            # we store the attribute name of the state signal for later use in the __get__ method to retrieve the
-            # instance-level state signal
+            # we store the attribute name of the state signal for later use in the __get__ method
+            # to retrieve the instance-level state signal
             self._state_attribute_name = self._state._attribute_name
-            self._state = None  # clear the reference to the state signal because it is a class-level declaration
+            # clear the reference to the state signal because it is a class-level declaration
+            self._state = None
 
     @overload
     def __get__(self, instance: None, owner: type | None = None) -> Self: ...
@@ -495,10 +533,11 @@ class StateDerivative(_ComputedSignal[SignalType]):
         derivative = super().__get__(instance, owner)
 
         if instance is None or derivative._state_attribute_name is None:
-            return derivative  # Return the descriptor itself when accessed through the class (MyClass.signal)
+            # Return the descriptor itself when accessed through the class (MyClass.signal)
+            return derivative
 
-        # Assign the instance-level state signal to the derivative signal based on the attribute name stored earlier in
-        # __set_name__
+        # Assign the instance-level state signal to the derivative signal based on the attribute
+        # name stored earlier in __set_name__
         state_instance = getattr(type(instance), derivative._state_attribute_name, None)
         if isinstance(state_instance, State):
             state = state_instance.__get__(instance, type(instance))
