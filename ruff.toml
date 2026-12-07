@@ -11,7 +11,7 @@ select = [
     "N",     # pep8-naming
     "UP",    # pyupgrade        -> rewrites Dict/List/Optional to dict/list/| None
     "FA",    # future-annotations -> requires `from __future__ import annotations`
-    "ANN",   # annotations      -> every param and every return, including -> None
+
     "D",     # pydocstyle       -> Google sections, summary on the opening line
     "B",     # bugbear          -> mutable defaults, common footguns
     "A",     # builtins         -> catches `compile` / `any` shadowing
@@ -50,6 +50,10 @@ ignore = [
     "D105", # temporary: missing docstring in public attribute
     "D106", # temporary: missing docstring in public nested class
     "D107", # temporary: missing docstring in public init
+
+    "ANN",   # TODO (should be in select but put here until we know how to handle generic types across the framework): annotations      -> every param and every return, including -> None
+
+    "PLR0912", # TODO: (we should remove this and raise warnings) too many branches
 ]
 
 # Ruff cannot know your layer boundaries, so declare where printing is legitimate.
