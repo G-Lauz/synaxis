@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import functools
-import uuid
-from collections.abc import Callable, Mapping
-from typing import Any, ParamSpec, TypeVar
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
 
 from .graph import ComputationGraph, ConstraintNode
-from .signals import Signal
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Callable, Mapping
+
+    from .signals import Signal
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -18,14 +21,15 @@ class CompiledSystem:
         graph: ComputationGraph,
         sources: Mapping[uuid.UUID, Any],
         state_pairs: tuple[tuple[uuid.UUID, uuid.UUID], ...],
-    ):
+    ) -> None:
         self.graph = graph
         self._sources = dict(sources)
         self._state_pairs = state_pairs
 
     def __setitem__(self, signal: Signal[Any], value: Any) -> None:
-        """
-        Allow to set s source signal value like a dictionary, e.g. `compiled_system[system.signal] = value`
+        """Allow to set s source signal value like a dictionary.
+
+        Example: `compiled_system[system.signal] = value`.
         """
         if signal.id not in self._sources:
             signal_nodes = {node.id: node for node in self.graph.signal_nodes}
@@ -39,9 +43,7 @@ class CompiledSystem:
 
     @property
     def state_pairs(self) -> tuple[tuple[uuid.UUID, uuid.UUID], ...]:
-        """
-        Return the state pairs (state, derivative) in the system.
-        """
+        """Return the state pairs (state, derivative) in the system."""
         return self._state_pairs
 
     def initial_values(self) -> dict[uuid.UUID, Any]:
@@ -65,9 +67,7 @@ class CompiledSystem:
         return wrapped
 
     def evaluate(self, sources: Mapping[uuid.UUID, Any]) -> Mapping[uuid.UUID, Any]:
-        """
-        Evaluate one graph pass and return values for all signals in the system.
-        """
+        """Evaluate one graph pass and return values for all signals in the system."""
         expected = set(self._sources)
         supplied = set(sources)
         if expected != supplied:
@@ -79,7 +79,8 @@ class CompiledSystem:
             unexpected = [signal_nodes[sid].path for sid in unexpected]
 
             raise ValueError(
-                f"supplied sources do not match expected sources; missing: {missing}, unexpected: {unexpected}"
+                "supplied sources do not match expected sources; "
+                f"missing: {missing}, unexpected: {unexpected}"
             )
 
         values = dict(sources)

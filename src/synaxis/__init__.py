@@ -1,10 +1,12 @@
 import importlib
+import types
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING
 
 from .core import (
     CompiledSystem,
     Input,
+    Internal,
     Noise,
     Output,
     Param,
@@ -12,22 +14,21 @@ from .core import (
     State,
     StateDerivative,
     System,
-    equation,
+    Time,
 )
-from .systems import DynamicSystem, StaticSystem
 
 try:
     __version__ = version("synaxis")
 except PackageNotFoundError:  # running from a source tree without an install
     __version__ = "0.0.0+unknown"
 
-_SUBMODULES = frozenset({"blocks", "controller", "core", "diagram", "dynamics", "solvers", "systems"})
+_SUBMODULES = frozenset({"blocks", "controller", "core", "diagram", "dynamics", "solvers"})
 
 if TYPE_CHECKING:
-    from . import blocks, controller, core, diagram, dynamics, solvers, systems
+    from . import blocks, controller, core, diagram, dynamics, solvers
 
 
-def __getattr__(name: str):
+def __getattr__(name: str) -> types.ModuleType:
     if name in _SUBMODULES:
         module = importlib.import_module(f".{name}", __name__)
         globals()[name] = module
@@ -40,28 +41,22 @@ def __dir__() -> list[str]:
 
 
 __all__ = [
-    # Signals
+    "CompiledSystem",
     "Input",
+    "Internal",
     "Noise",
     "Output",
     "Param",
     "Signal",
     "State",
     "StateDerivative",
-    # Systems
-    "DynamicSystem",
-    "StaticSystem",
     "System",
-    "equation",
-    # Runtime
-    "CompiledSystem",
-    # Subpackages
+    "Time",
+    "__version__",
     "blocks",
     "controller",
     "core",
     "diagram",
     "dynamics",
     "solvers",
-    "systems",
-    "__version__",
 ]
