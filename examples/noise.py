@@ -7,15 +7,15 @@ from synaxis.controller import ProportionalController
 from synaxis.core import Input, Noise, Output, System
 from synaxis.dynamics import LTISystem
 from synaxis.solvers import Euler
-from synaxis.systems import StaticSystem
 
 
-class NoisyPropController(StaticSystem):
+class NoisyPropController(System):
+    default_name = "noisy_p_controller"
     z = Noise()
     proportional = ProportionalController()
-    u = Output()
 
-    def compute_outputs(self):
+    @Output
+    def u(self):
         return self.proportional.u + self.z
 
 
@@ -40,10 +40,10 @@ def main():
     compiled_system[noise.mean] = 0.0
     compiled_system[noise.stddev] = 1.0
 
-    T = 10.0
+    duration = 10.0
     dt = 0.01
-    n_steps = int(T / dt)
-    time = numpy.linspace(0, T, n_steps + 1)
+    n_steps = int(duration / dt)
+    time = numpy.linspace(0, duration, n_steps + 1)
 
     solver = Euler(dt=dt)
 
