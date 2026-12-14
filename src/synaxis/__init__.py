@@ -4,6 +4,7 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING
 
 from .core import (
+    Clock,
     CompiledSystem,
     Input,
     Internal,
@@ -13,6 +14,7 @@ from .core import (
     Signal,
     State,
     StateDerivative,
+    StateUpdate,
     System,
     Time,
 )
@@ -41,6 +43,7 @@ def __dir__() -> list[str]:
 
 
 __all__ = [
+    "Clock",
     "CompiledSystem",
     "Input",
     "Internal",
@@ -50,6 +53,7 @@ __all__ = [
     "Signal",
     "State",
     "StateDerivative",
+    "StateUpdate",
     "System",
     "Time",
     "__version__",
