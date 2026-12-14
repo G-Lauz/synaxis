@@ -21,7 +21,7 @@ We aim for minimal package specific code from the user perspective. Hence, a voc
 - [x] ODE: `dx = f(x,u,t)`; expose `(x, dx)` pairs; with `@x.derivative`
 - [ ] SDE: `dx = f dt + g dW` (Itô); expose `(x, f, g)` triplet and Wiener dims; with `@x.diffusion`
 - [ ] PDE: `arrays + boundary conditions`; expose shapes and boundary conditions as constraints; with same as ODE + shape metadata but with boundary conditions via residuals
-- [ ] Discrete / Multi-rate: `x_{t+1} = f(x,u)`; expose `(x, x_{t+1}, clock)`; with `x = DiscretState(on=clock)` and `@x.update`
+- [x] Discrete / Multi-rate: `x_{t+1} = f(x,u)`; expose `(x, x_{t+1}, clock)`; with `clock = Clock(period)`, `x = State()` and `@x.update(on=clock)`
 - [ ] DAE / Implicit solver: `0 = g(x, z)`; expose unknows (`z`) with residuals; with `Algebraic` and `@Residual` ?
 - [ ] Events: guards + reset; expose zero-crossing functions and reset maps; with `@x.update(on=crossing(...))` ?
 - [ ] `scipy.integrate.solve_ivp` adapter

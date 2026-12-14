@@ -1,5 +1,6 @@
-from .runtime import CompiledSystem
+from .runtime import ClockSchedule, CompiledSystem, Derivative, Update
 from .signals import (
+    Clock,
     Input,
     Internal,
     Noise,
@@ -8,12 +9,16 @@ from .signals import (
     Signal,
     State,
     StateDerivative,
+    StateUpdate,
     Time,
 )
 from .systems import System
 
 __all__ = [
+    "Clock",
+    "ClockSchedule",
     "CompiledSystem",
+    "Derivative",
     "Input",
     "Internal",
     "Noise",
@@ -22,6 +27,8 @@ __all__ = [
     "Signal",
     "State",
     "StateDerivative",
+    "StateUpdate",
     "System",
     "Time",
+    "Update",
 ]

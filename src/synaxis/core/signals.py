@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Generic, Self, TypeVar, cast, overload
+import numbers
+from typing import TYPE_CHECKING, Any, Generic, Self, TypeGuard, TypeVar, cast, overload
 
 from .declaration import Declaration
 from .equations import Equation
@@ -11,6 +12,7 @@ if TYPE_CHECKING:
 R = TypeVar("R")  # return type of the equation function
 SignalType = TypeVar("SignalType")
 ContainerType = TypeVar("ContainerType")
+DeclaredType = TypeVar("DeclaredType")
 
 
 _NonePlaceholder = object()
@@ -329,9 +331,114 @@ class Time(_SourceSignal[SignalType]):
     pass
 
 
+class Clock(_SourceSignal[SignalType]):
+    """Periodic trigger driven by a solver."""
+
+    def __init__(
+        self,
+        period: Param[Any] | float,
+        offset: Param[Any] | float = 0.0,
+        *,
+        name: str | None = None,
+    ) -> None:
+        super().__init__(name=name)
+
+        _check_clock_timing("period", period)
+        _check_clock_timing("offset", offset)
+
+        is_param_period = isinstance(period, Param)
+        has_invalid_period = not is_param_period and period <= 0
+        if has_invalid_period:
+            raise ValueError(f"clock period must be positive, got {period}")
+
+        self._period = period
+        self._offset = offset
+        self._period_attribute_name: str | None = None
+        self._offset_attribute_name: str | None = None
+
+    @property
+    def period(self) -> Param[Any] | float:
+        return self._period
+
+    @property
+    def offset(self) -> Param[Any] | float:
+        return self._offset
+
+    def clone(self) -> Self:
+        clone = type(self)(self._period, self._offset, name=self._declared_name)
+        clone._period_attribute_name = self._period_attribute_name
+        clone._offset_attribute_name = self._offset_attribute_name
+        return clone
+
+    # ===========================================================================
+    # Descriptor protocol methods
+    # ===========================================================================
+    def __set_name__(self, owner: type, name: str) -> None:
+        super().__set_name__(owner, name)
+
+        # remember where the class declares the params, the instance-level ones are retrieved by
+        # name in the __get__ method
+        if _is_class_attribute(self._period, owner):
+            self._period_attribute_name = self._period._attribute_name
+        if _is_class_attribute(self._offset, owner):
+            self._offset_attribute_name = self._offset._attribute_name
+
+    def __get__(self, instance: object | None, owner: type | None = None) -> Self:
+        clock = super().__get__(instance, owner)
+
+        if instance is None:
+            # Return the descriptor itself when accessed through the class (MyClass.signal)
+            return clock
+
+        clock._period = _instance_level(clock._period, clock._period_attribute_name, instance)
+        clock._offset = _instance_level(clock._offset, clock._offset_attribute_name, instance)
+        return clock
+
+
+def _is_class_attribute(declaration: object, owner: type) -> TypeGuard[Declaration]:
+    """Tell if ``owner`` declares this very object under the name the object was bound to."""
+    if not isinstance(declaration, Declaration) or declaration._attribute_name is None:
+        return False
+    return getattr(owner, declaration._attribute_name, None) is declaration
+
+
+def _instance_level(
+    declared: DeclaredType, attribute_name: str | None, instance: object
+) -> DeclaredType:
+    """Return the clone of a class-level declaration that belongs to ``instance``.
+
+    The declaration is retrieved by name, so that a subclass overriding the attribute is followed.
+    ``declared`` is returned unchanged when the class does not declare it, or when the attribute
+    was overridden in the subclass.
+    """
+    if attribute_name is None:
+        return declared
+
+    owner = type(instance)
+    descriptor = getattr(owner, attribute_name, None)
+
+    is_same_kind = isinstance(descriptor, type(declared))
+    if not isinstance(descriptor, Declaration) or not is_same_kind:
+        return declared
+
+    return cast(DeclaredType, descriptor.__get__(instance, owner))
+
+
+def _check_clock_timing(label: str, value: object) -> None:
+    is_param = isinstance(value, Param)
+    is_number = isinstance(value, numbers.Real) and not isinstance(value, bool)
+    if not (is_param or is_number):
+        raise TypeError(f"clock {label} must be a number or a Param, got {type(value).__name__}")
+
+
 class State(_SourceSignal[SignalType]):
     def derivative(self, function: Callable[[Any], SignalType]) -> StateDerivative[SignalType]:
+        """Declare the derivative of this state."""
         return StateDerivative(function, of=self)
+
+    def update(self, *, on: Clock[Any]) -> StateUpdate[SignalType]:
+        """Declare the next value of this state, applied at each tick of a clock."""
+        return StateUpdate(of=self, on=on)
 
 
 # ===========================================================================
@@ -442,8 +549,87 @@ class Internal(_ComputedSignal[SignalType]):
         super().bind_name(name)
 
 
-class StateDerivative(_ComputedSignal[SignalType]):
-    """State derivative is a special kind of signal since it is paired to a state signal."""
+class _StateLaw(_ComputedSignal[SignalType]):
+    """A signal that is paired to a state signal, describing how the state changes.
+
+    It is used also used as a namespace to distinguish such signals
+    """
+
+    def __init__(
+        self,
+        function: Callable[[Any], SignalType] | None = None,
+        /,
+        *,
+        of: State[SignalType] | None = None,
+        name: str | None = None,
+        nominal_value: SignalType | None = None,
+        lower_bounds: SignalType | None = None,
+        upper_bounds: SignalType | None = None,
+    ) -> None:
+        super().__init__(
+            function,
+            name=name,
+            nominal_value=nominal_value,
+            lower_bounds=lower_bounds,
+            upper_bounds=upper_bounds,
+        )
+
+        self._state = of
+        self._state_attribute_name: str | None = None
+
+    @property
+    def state(self) -> State[SignalType] | None:
+        return self._state
+
+    def clone(self) -> Self:
+        clone = super().clone()
+        clone._state = self._state
+        clone._state_attribute_name = self._state_attribute_name
+        return clone
+
+    # ===========================================================================
+    # Descriptor protocol methods
+    # ===========================================================================
+    def __set_name__(self, owner: type, name: str) -> None:
+        super().__set_name__(owner, name)
+
+        if self._state is None or self._state._attribute_name is None:
+            return  # The state signal is not yet bound to a class attribute
+
+        if getattr(owner, self._state._attribute_name, None) is self._state:
+            # The state signal is bound to a class attribute, so we can check for the relationship
+            # we store the attribute name of the state signal for later use in the __get__ method
+            # to retrieve the instance-level state signal
+            self._state_attribute_name = self._state._attribute_name
+            # clear the reference to the state signal because it is a class-level declaration
+            self._state = None
+
+    @overload
+    def __get__(self, instance: None, owner: type | None = None) -> Self: ...
+
+    @overload
+    def __get__(self, instance: object, owner: type | None = None) -> Self: ...
+
+    def __get__(self, instance: object | None, owner: type | None = None) -> Self:
+        law = super().__get__(instance, owner)
+
+        if instance is None or law._state_attribute_name is None:
+            # Return the descriptor itself when accessed through the class (MyClass.signal)
+            return law
+
+        # Assign the instance-level state signal to the law signal based on the attribute
+        # name stored earlier in __set_name__
+        state_instance = getattr(type(instance), law._state_attribute_name, None)
+        if isinstance(state_instance, State):
+            state = state_instance.__get__(instance, type(instance))
+            if isinstance(state, State):
+                law._state = state
+
+        return law
+
+
+class StateDerivative(_StateLaw[SignalType]):
+    """State derivative signal, used to compute the next value of a continuous state."""
 
     @overload
     def __init__(
@@ -484,26 +670,87 @@ class StateDerivative(_ComputedSignal[SignalType]):
     ) -> None:
         super().__init__(
             function,
+            of=of,
             name=name,
             nominal_value=nominal_value,
             lower_bounds=lower_bounds,
             upper_bounds=upper_bounds,
         )
 
-        self._state = of
-        self._state_attribute_name: str | None = None
-
     def __call__(self: StateDerivative[Any], function: Callable[[Any], R]) -> StateDerivative[R]:
         return cast("StateDerivative[R]", self._attach(function))
 
+
+class StateUpdate(_StateLaw[SignalType]):
+    """Next value of a discrete state, applied by a solver when its clock ticks."""
+
+    @overload
+    def __init__(
+        self: StateUpdate[R],
+        function: Callable[[Any], R],
+        /,
+        *,
+        of: State[R] | None = None,
+        on: Clock[Any] | None = None,
+        name: str | None = None,
+        nominal_value: R | None = None,
+        lower_bounds: R | None = None,
+        upper_bounds: R | None = None,
+    ) -> None: ...
+
+    @overload
+    def __init__(
+        self,
+        function: None = None,
+        /,
+        *,
+        of: State[SignalType] | None = None,
+        on: Clock[Any] | None = None,
+        name: str | None = None,
+        nominal_value: SignalType | None = None,
+        lower_bounds: SignalType | None = None,
+        upper_bounds: SignalType | None = None,
+    ) -> None: ...
+
+    def __init__(
+        self,
+        function=None,
+        /,
+        *,
+        of: State[SignalType] | None = None,
+        on: Clock[Any] | None = None,
+        name=None,
+        nominal_value=None,
+        lower_bounds=None,
+        upper_bounds=None,
+    ) -> None:
+        super().__init__(
+            function,
+            of=of,
+            name=name,
+            nominal_value=nominal_value,
+            lower_bounds=lower_bounds,
+            upper_bounds=upper_bounds,
+        )
+
+        has_invalid_clock = on is not None and not isinstance(on, Clock)
+        if has_invalid_clock:
+            raise TypeError(f"a state update expects a Clock, got {type(on).__name__}")
+
+        self._clock = on
+        self._clock_attribute_name: str | None = None
+
+    def __call__(self: StateUpdate[Any], function: Callable[[Any], R]) -> StateUpdate[R]:
+        return cast("StateUpdate[R]", self._attach(function))
+
     @property
-    def state(self) -> State[SignalType] | None:
-        return self._state
+    def clock(self) -> Clock[Any] | None:
+        return self._clock
 
     def clone(self) -> Self:
         clone = super().clone()
-        clone._state = self._state
-        clone._state_attribute_name = self._state_attribute_name
+        clone._clock = self._clock
+        clone._clock_attribute_name = self._clock_attribute_name
         return clone
 
     # ===========================================================================
@@ -512,16 +759,10 @@ class StateDerivative(_ComputedSignal[SignalType]):
     def __set_name__(self, owner: type, name: str) -> None:
         super().__set_name__(owner, name)
 
-        if self._state is None or self._state._attribute_name is None:
-            return  # The state signal is not yet bound to a class attribute
-
-        if getattr(owner, self._state._attribute_name, None) is self._state:
-            # The state signal is bound to a class attribute, so we can check for the relationship
-            # we store the attribute name of the state signal for later use in the __get__ method
-            # to retrieve the instance-level state signal
-            self._state_attribute_name = self._state._attribute_name
-            # clear the reference to the state signal because it is a class-level declaration
-            self._state = None
+        # remember where the class declares the clock, the instance-level one is retrieved by name
+        # in the __get__ method
+        if _is_class_attribute(self._clock, owner):
+            self._clock_attribute_name = self._clock._attribute_name
 
     @overload
     def __get__(self, instance: None, owner: type | None = None) -> Self: ...
@@ -530,18 +771,11 @@ class StateDerivative(_ComputedSignal[SignalType]):
     def __get__(self, instance: object, owner: type | None = None) -> Self: ...
 
     def __get__(self, instance: object | None, owner: type | None = None) -> Self:
-        derivative = super().__get__(instance, owner)
+        update = super().__get__(instance, owner)
 
-        if instance is None or derivative._state_attribute_name is None:
+        if instance is None:
             # Return the descriptor itself when accessed through the class (MyClass.signal)
-            return derivative
+            return update
 
-        # Assign the instance-level state signal to the derivative signal based on the attribute
-        # name stored earlier in __set_name__
-        state_instance = getattr(type(instance), derivative._state_attribute_name, None)
-        if isinstance(state_instance, State):
-            state = state_instance.__get__(instance, type(instance))
-            if isinstance(state, State):
-                derivative._state = state
-
-        return derivative
+        update._clock = _instance_level(update._clock, update._clock_attribute_name, instance)
+        return update

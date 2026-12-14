@@ -7,6 +7,7 @@ from .core.graph import (
     SignalNode,
 )
 from .core.signals import (
+    Clock,
     Input,
     Internal,
     Noise,
@@ -14,6 +15,7 @@ from .core.signals import (
     Param,
     State,
     StateDerivative,
+    StateUpdate,
     Time,
 )
 
@@ -53,6 +55,9 @@ def to_dot(graph: ComputationGraph, explicit_connection: bool = True) -> str:
             elif node.stype is Time:
                 shape = "diamond"
                 color = "#fce5cd"
+            elif node.stype is Clock:
+                shape = "diamond"
+                color = "#d9d2e9"
             elif node.stype is Noise:
                 color = "#f4cccc"
             elif node.stype is Output:
@@ -60,7 +65,7 @@ def to_dot(graph: ComputationGraph, explicit_connection: bool = True) -> str:
             elif node.stype is Internal:
                 color = "#ead1dc"
                 style = style + ", dashed"
-            elif node.stype is StateDerivative:
+            elif node.stype in (StateDerivative, StateUpdate):
                 shape = "box"
                 style = style + ", rounded"
 

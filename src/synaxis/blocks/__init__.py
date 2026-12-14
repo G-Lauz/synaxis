@@ -1,4 +1,13 @@
-from .primitives import Gain, Integrator, Sum
+from .primitives import DiscreteIntegrator, Gain, Integrator, Sum, UnitDelay, ZeroOrderHold
 from .sources import Constant, WhiteNoise
 
-__all__ = ["Constant", "Gain", "Integrator", "Sum", "WhiteNoise"]
+__all__ = [
+    "Constant",
+    "DiscreteIntegrator",
+    "Gain",
+    "Integrator",
+    "Sum",
+    "UnitDelay",
+    "WhiteNoise",
+    "ZeroOrderHold",
+]

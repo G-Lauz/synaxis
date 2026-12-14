@@ -4,8 +4,9 @@ from typing import TYPE_CHECKING, Any
 
 from .context import evaluate, sample_cache, trace
 from .graph import ComputationGraph, ConnectionNode, EquationNode, SignalNode
-from .runtime import CompiledSystem
+from .runtime import ClockSchedule, CompiledSystem, Derivative, Update
 from .signals import (
+    Clock,
     Input,
     Internal,
     Noise,
@@ -13,8 +14,10 @@ from .signals import (
     Signal,
     State,
     StateDerivative,
+    StateUpdate,
     Time,
     _ComputedSignal,
+    _StateLaw,
 )
 
 if TYPE_CHECKING:
@@ -103,15 +106,41 @@ def compile(system: System, *, allow_algebraic_loop: bool) -> CompiledSystem:  #
         if isinstance(node, SignalNode)
     }
 
-    # get state/state derivative pairs
-    # this allow a solver to know how to update the state of the system at each time step
-    state_pairs = tuple(
-        (signal.state.id, signal.id)
+    # collect derivatives and updates so the solver know how to update the states
+    derivatives = []
+    updates = []
+    for signal, _ in signals:
+        if isinstance(signal, StateDerivative) and signal.state is not None:
+            derivatives.append(Derivative(state=signal.state.id, signal=signal.id))
+
+        elif (
+            isinstance(signal, StateUpdate)
+            and signal.state is not None
+            and signal.clock is not None
+        ):
+            updates.append(Update(state=signal.state.id, signal=signal.id, trigger=signal.clock.id))
+
+    derivatives = tuple(derivatives)
+    updates = tuple(updates)
+
+    # collect clocks for the solvers to drive them at time
+    clocks = tuple(
+        ClockSchedule(
+            clock=signal.id,
+            period=_timing_value(signal.period),
+            offset=_timing_value(signal.offset),
+        )
         for signal, _ in signals
-        if isinstance(signal, StateDerivative) and signal.state is not None
+        if isinstance(signal, Clock)
     )
 
-    return CompiledSystem(graph=graph, sources=source_values, state_pairs=state_pairs)
+    return CompiledSystem(
+        graph=graph,
+        sources=source_values,
+        derivatives=derivatives,
+        updates=updates,
+        clocks=clocks,
+    )
 
 
 def _flatten(
@@ -166,15 +195,14 @@ def _check_definitions(signals: list[_SignalEntry], connections: list[_Connectio
                 f"connection {label}: internal signal {path_by_id[tgt.id]} "
                 "cannot be used as a target in a connection"
             )
-        elif isinstance(tgt, (Param, Noise, Time, State)):
+        elif isinstance(tgt, (Param, Noise, Time, Clock, State)):
             errors.append(
                 f"connection {label}: signal {path_by_id[tgt.id]} of type {type(tgt).__name__} "
-                "cannot be a connection target (only Input, Output and StateDerivative can)"
+                "cannot be a connection target "
+                "(only Input, Output, StateDerivative and StateUpdate can)"
             )
 
     # check signals
-    derivative_by_state: dict[uuid.UUID, list[str]] = {signal.id: [] for signal, _ in signals}
-
     for signal, path in signals:
         label, kind = _format_path(path), type(signal).__name__
 
@@ -190,7 +218,8 @@ def _check_definitions(signals: list[_SignalEntry], connections: list[_Connectio
             elif n_definitions == 0:
                 errors.append(
                     f"signal {label} of type {kind} has no definition: give it an equation "
-                    "(@Output / @Internal / @<state>.derivative) or connect a source signal to it"
+                    "(@Output / @Internal / @<state>.derivative / @<state>.update) "
+                    "or connect a source signal to it"
                 )
             elif n_definitions > 1:
                 errors.append(
@@ -204,42 +233,102 @@ def _check_definitions(signals: list[_SignalEntry], connections: list[_Connectio
                 f"[{', '.join(incoming[signal.id])};]; at most one is allowed"
             )
 
-        if isinstance(signal, StateDerivative):
-            state = signal.state
-
-            if state is None:
-                errors.append(
-                    f"state derivative signal {label} is not bound to a state; declare it with "
-                    "`@<state>.derivative` or `StateDerivative(of=state)`"
-                )
-
-            elif state.id not in path_by_id:
-                errors.append(
-                    f"state derivative signal {label} is bound to a state {state.name} "
-                    "that is not part of the system"
-                )
-
-            else:
-                derivative_by_state[state.id].append(label)
-
-    for signal, path in signals:
-        if isinstance(signal, State):
-            label, derivatives = _format_path(path), derivative_by_state[signal.id]
-
-            if not derivatives:
-                errors.append(
-                    f"state signal {label} has no state derivative; "
-                    f"declare it with `@{signal.name}.derivative`"
-                )
-
-            elif len(derivatives) > 1:
-                errors.append(
-                    f"state signal {label} has {len(derivatives)} state derivatives definitions: "
-                    f"[{', '.join(derivatives)}]; exactly one is allowed"
-                )
+    errors.extend(_check_state_laws(signals, path_by_id))
+    errors.extend(_check_clocks(signals, path_by_id))
 
     if errors:
         raise ValueError("invalid system definition:\n  - " + "\n  - ".join(errors))
+
+
+def _check_state_laws(signals: list[_SignalEntry], path_by_id: dict[uuid.UUID, str]) -> list[str]:
+    """Check that every state has a law, and that each signal of a law is fully bound."""
+    errors: list[str] = []
+    has_law: set[uuid.UUID] = set()
+
+    for signal, path in signals:
+        if not isinstance(signal, _StateLaw):
+            continue
+
+        label, state, verb = _format_path(path), signal.state, _verb(signal)
+
+        declaration = (
+            "`@<state>.update(on=<clock>)` or `StateUpdate(of=state, on=clock)`"
+            if isinstance(signal, StateUpdate)
+            else "`@<state>.derivative` or `StateDerivative(of=state)`"
+        )
+
+        if state is None:
+            errors.append(
+                f"state {verb} signal {label} is not bound to a state; "
+                f"declare it with {declaration}"
+            )
+
+        elif state.id not in path_by_id:
+            errors.append(
+                f"state {verb} signal {label} is bound to a state {state.name} "
+                "that is not part of the system"
+            )
+
+        else:
+            has_law.add(state.id)
+
+        if isinstance(signal, StateUpdate):
+            clock = signal.clock
+
+            if clock is None:
+                errors.append(
+                    f"state update signal {label} has no clock; "
+                    "declare it with `@<state>.update(on=<clock>)`"
+                )
+
+            elif clock.id not in path_by_id:
+                errors.append(
+                    f"state update signal {label} is triggered by a clock that is not part of the "
+                    "system; declare the clock as an attribute, `clock = Clock(period)`, "
+                    "and give that attribute to `on=`"
+                )
+
+    for signal, path in signals:
+        if not isinstance(signal, State):
+            continue
+
+        if signal.id not in has_law:
+            errors.append(
+                f"state signal {_format_path(path)} has no law; declare it with "
+                f"`@{signal.name}.derivative` or `@{signal.name}.update(on=<clock>)`"
+            )
+
+    return errors
+
+
+def _verb(signal: _StateLaw[Any]) -> str:
+    return "update" if isinstance(signal, StateUpdate) else "derivative"
+
+
+def _check_clocks(signals: list[_SignalEntry], path_by_id: dict[uuid.UUID, str]) -> list[str]:
+    errors: list[str] = []
+
+    for signal, path in signals:
+        if not isinstance(signal, Clock):
+            continue
+
+        label = _format_path(path)
+
+        for timing_name, timing in (("period", signal.period), ("offset", signal.offset)):
+            if isinstance(timing, Param) and timing.id not in path_by_id:
+                # the param is not named in the message: one that was never assigned to a system
+                # has no name yet
+                errors.append(
+                    f"clock {label} takes its {timing_name} from a param "
+                    "that is not part of the system"
+                )
+
+    return errors
+
+
+def _timing_value(timing: Param[Any] | float) -> uuid.UUID | float:
+    """Return the identifier of the param holding the value, or the literal value itself."""
+    return timing.id if isinstance(timing, Param) else float(timing)
 
 
 def _compile_equation(

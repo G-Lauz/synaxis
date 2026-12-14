@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import functools
 from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
 
@@ -15,22 +16,53 @@ P = ParamSpec("P")
 R = TypeVar("R")
 
 
+@dataclasses.dataclass(frozen=True)
+class Derivative:
+    state: uuid.UUID
+    signal: uuid.UUID
+
+
+@dataclasses.dataclass(frozen=True)
+class Update:
+    state: uuid.UUID
+    signal: uuid.UUID
+    trigger: uuid.UUID
+
+
+@dataclasses.dataclass(frozen=True)
+class ClockSchedule:
+    clock: uuid.UUID
+    period: uuid.UUID | float
+    offset: uuid.UUID | float
+
+
 class CompiledSystem:
     def __init__(
         self,
         graph: ComputationGraph,
         sources: Mapping[uuid.UUID, Any],
-        state_pairs: tuple[tuple[uuid.UUID, uuid.UUID], ...],
+        derivatives: tuple[Derivative, ...],
+        updates: tuple[Update, ...],
+        clocks: tuple[ClockSchedule, ...],
     ) -> None:
         self.graph = graph
         self._sources = dict(sources)
-        self._state_pairs = state_pairs
+        self._derivatives = derivatives
+        self._updates = updates
+        self._clocks = clocks
 
     def __setitem__(self, signal: Signal[Any], value: Any) -> None:
         """Allow to set s source signal value like a dictionary.
 
         Example: `compiled_system[system.signal] = value`.
         """
+        is_clock = any(signal.id == schedule.clock for schedule in self._clocks)
+        if is_clock:
+            raise KeyError(
+                f"clock {signal.name} (id={signal.id.hex[:5]}) is driven by the solver and cannot "
+                "be set; set the Param given as its period or offset instead."
+            )
+
         if signal.id not in self._sources:
             signal_nodes = {node.id: node for node in self.graph.signal_nodes}
             available_signals = [signal_nodes[sid].path for sid in self._sources]
@@ -42,9 +74,19 @@ class CompiledSystem:
         self._sources[signal.id] = value
 
     @property
-    def state_pairs(self) -> tuple[tuple[uuid.UUID, uuid.UUID], ...]:
-        """Return the state pairs (state, derivative) in the system."""
-        return self._state_pairs
+    def derivatives(self) -> tuple[Derivative, ...]:
+        """Return the continuous states with the signal computing their derivative."""
+        return self._derivatives
+
+    @property
+    def updates(self) -> tuple[Update, ...]:
+        """Return the states set by an update, with the update signal and its trigger."""
+        return self._updates
+
+    @property
+    def clocks(self) -> tuple[ClockSchedule, ...]:
+        """Return the schedule of every clock in the system, which a solver has to drive."""
+        return self._clocks
 
     def initial_values(self) -> dict[uuid.UUID, Any]:
         """Return a new source mapping while preserving backend value references."""
